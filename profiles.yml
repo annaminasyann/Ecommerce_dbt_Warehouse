@@ -1,0 +1,23 @@
+# Local profile. Run dbt with --profiles-dir . (the Makefile does this for you).
+ecommerce_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: warehouse.duckdb
+      threads: 4
+
+# Alternative: the same project on BigQuery.
+# Swap the target above to "bigquery" and fill in your own project and dataset.
+# Most models are plain ANSI SQL. The parts that would need small changes on
+# BigQuery are listed in the README under "Running on BigQuery".
+#
+#    bigquery:
+#      type: bigquery
+#      method: oauth            # or service-account with keyfile: /path/to/key.json
+#      project: your-gcp-project
+#      dataset: ecommerce_dev
+#      location: EU
+#      threads: 4
+#      job_execution_timeout_seconds: 300
+#      priority: interactive

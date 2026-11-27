@@ -1,0 +1,24 @@
+# dbt
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# DuckDB warehouse file (rebuilt by `make all`)
+*.duckdb
+*.duckdb.wal
+
+# Generated raw data (rebuilt by `make data`)
+data/raw/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
