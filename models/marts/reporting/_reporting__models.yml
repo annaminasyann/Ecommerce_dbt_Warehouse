@@ -1,0 +1,59 @@
+version: 2
+
+models:
+  - name: rpt_monthly_revenue
+    description: Monthly revenue, orders and margin from completed and shipped orders.
+    columns:
+      - name: month_start
+        description: First day of the month.
+        data_tests: [unique, not_null]
+      - name: orders
+        description: Revenue orders in the month.
+      - name: active_customers
+        description: Distinct customers with a revenue order in the month.
+      - name: first_orders
+        description: Revenue orders that were also the customer's first order.
+      - name: revenue
+        description: Sum of order_total, EUR.
+        data_tests: [non_negative]
+      - name: gross_margin
+        description: Sum of margin_amount, EUR.
+      - name: discounts
+        description: Sum of discounts, EUR.
+      - name: avg_order_value
+        description: revenue / orders.
+      - name: margin_rate
+        description: gross_margin / revenue.
+
+  - name: rpt_customer_cohorts
+    description: >
+      Cohort retention table. One row per cohort month and months since first
+      revenue order. Month 0 always has retention 1.0.
+    columns:
+      - name: cohort_month
+        description: Month of the customer's first revenue order.
+        data_tests: [not_null]
+      - name: months_since_first
+        description: Whole months between the cohort month and the activity month.
+        data_tests: [not_null, non_negative]
+      - name: cohort_customers
+        description: Customers in the cohort.
+      - name: active_customers
+        description: Cohort customers with a revenue order in that month.
+      - name: retention_rate
+        description: active_customers / cohort_customers.
+
+exposures:
+  - name: monthly_business_review
+    label: Monthly business review
+    type: analysis
+    maturity: medium
+    description: >
+      The metrics summary in reports/metrics_summary.md, produced by
+      scripts/metrics_summary.py from the reporting marts.
+    depends_on:
+      - ref('rpt_monthly_revenue')
+      - ref('rpt_customer_cohorts')
+      - ref('dim_customers')
+    owner:
+      name: Anna Minasyan

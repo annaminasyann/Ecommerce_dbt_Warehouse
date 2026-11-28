@@ -1,0 +1,137 @@
+version: 2
+
+models:
+  - name: int_order_items_enriched
+    description: Order lines joined to the product catalog, with cost and margin per line.
+    columns:
+      - name: order_item_id
+        description: Natural key of the order line.
+        data_tests: [unique, not_null]
+      - name: order_id
+        description: Order this line belongs to.
+      - name: product_id
+        description: Product sold on this line.
+      - name: category
+        description: Product category.
+      - name: quantity
+        description: Units sold.
+      - name: unit_price
+        description: Price per unit at the time of the order.
+      - name: discount_pct
+        description: Discount as a fraction.
+      - name: gross_amount
+        description: Line amount before discount.
+      - name: discount_amount
+        description: Discount given on the line.
+      - name: net_amount
+        description: Line amount after discount.
+      - name: cost_amount
+        description: quantity * current unit cost. Uses current cost because the source has no cost history.
+      - name: margin_amount
+        description: net_amount minus cost_amount.
+
+  - name: int_order_payments
+    description: Payments rolled up to the order. Successful and refunded money are kept apart.
+    columns:
+      - name: order_id
+        description: Order the payments belong to.
+        data_tests: [unique, not_null]
+      - name: payment_count
+        description: Number of payment transactions on the order (split payments give 2).
+      - name: amount_charged
+        description: Total of all payment rows, regardless of status.
+      - name: amount_paid
+        description: Total of payments with status success.
+      - name: amount_refunded
+        description: Total of payments with status refunded.
+      - name: primary_payment_method
+        description: Method that covered the largest part of the order.
+      - name: used_gift_card
+        description: True if any part was paid with a gift card.
+      - name: first_paid_at
+        description: Timestamp of the earliest payment.
+
+  - name: int_orders_enriched
+    description: >
+      Orders with line totals, payment totals and customer_order_number
+      (1 for a customer's first order). Feeds fct_orders and customer history.
+    columns:
+      - name: order_id
+        description: Natural key of the order.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Customer who placed the order.
+      - name: ordered_at
+        description: Order timestamp.
+      - name: order_date
+        description: Order date.
+      - name: order_status
+        description: Current order status.
+      - name: is_revenue_order
+        description: True for completed and shipped orders. Only these count as revenue.
+      - name: item_count
+        description: Number of order lines.
+      - name: units
+        description: Total units across lines.
+      - name: gross_item_amount
+        description: Sum of line gross amounts.
+      - name: discount_amount
+        description: Sum of line discounts.
+      - name: net_item_amount
+        description: Sum of line net amounts.
+      - name: shipping_amount
+        description: Shipping fee.
+      - name: order_total
+        description: net_item_amount + shipping_amount. What the customer was asked to pay.
+      - name: cost_amount
+        description: Sum of line costs.
+      - name: margin_amount
+        description: Sum of line margins (shipping excluded).
+      - name: payment_count
+        description: Number of payment rows, 0 for unpaid orders.
+      - name: amount_paid
+        description: Successful payments on the order.
+      - name: amount_refunded
+        description: Refunded payments on the order.
+      - name: primary_payment_method
+        description: Method that covered the largest share, null if unpaid.
+      - name: used_gift_card
+        description: True if a gift card was used.
+      - name: customer_order_number
+        description: 1 for the customer's first order, 2 for the second, and so on.
+
+  - name: int_customer_order_history
+    description: Order history per customer. Revenue only counts completed and shipped orders.
+    columns:
+      - name: customer_id
+        description: Natural key of the customer.
+        data_tests: [unique, not_null]
+      - name: first_order_date
+        description: Date of the first order of any status.
+      - name: last_order_date
+        description: Date of the latest order of any status.
+      - name: orders_placed
+        description: Orders of any status.
+      - name: revenue_orders
+        description: Completed and shipped orders.
+      - name: lifetime_revenue
+        description: Sum of order_total over revenue orders.
+      - name: lifetime_margin
+        description: Sum of margin over revenue orders.
+
+unit_tests:
+  - name: test_order_payments_splits_paid_and_refunded
+    description: >
+      A split payment (gift card + card) should count as two payments with the
+      card as primary method. A refunded order should show the money as refunded.
+    model: int_order_payments
+    given:
+      - input: ref('stg_payments__payments')
+        rows:
+          - {payment_id: 1, order_id: 10, payment_method: gift_card, amount: 15.00, paid_at: "2026-01-01 10:00:00", payment_status: success}
+          - {payment_id: 2, order_id: 10, payment_method: card,      amount: 40.50, paid_at: "2026-01-01 10:00:00", payment_status: success}
+          - {payment_id: 3, order_id: 11, payment_method: paypal,    amount: 20.00, paid_at: "2026-01-02 10:00:00", payment_status: refunded}
+    expect:
+      rows:
+        - {order_id: 10, payment_count: 2, amount_charged: 55.50, amount_paid: 55.50, amount_refunded: 0,     primary_payment_method: card,   used_gift_card: true}
+        - {order_id: 11, payment_count: 1, amount_charged: 20.00, amount_paid: 0,     amount_refunded: 20.00, primary_payment_method: paypal, used_gift_card: false}

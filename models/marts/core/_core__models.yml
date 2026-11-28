@@ -1,0 +1,247 @@
+version: 2
+
+models:
+  - name: dim_customers
+    description: >
+      Customer dimension, one row per registered customer (SCD type 1).
+      Includes order history attributes so analysts can slice facts by
+      customer segment without extra joins.
+    columns:
+      - name: customer_key
+        description: Surrogate key (md5 of customer_id).
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Natural key from the store database.
+        data_tests: [unique, not_null]
+      - name: first_name
+        description: First name.
+      - name: last_name
+        description: Last name.
+      - name: email
+        description: Lowercased email address.
+      - name: country_code
+        description: ISO alpha-2 country code.
+      - name: country_name
+        description: Country name from the country_codes seed.
+        data_tests: [not_null]
+      - name: region
+        description: Sales region from the country_codes seed.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Caucasus', 'Western Europe', 'Central Europe', 'North America']
+      - name: acquisition_channel
+        description: Marketing channel at signup.
+      - name: signup_date
+        description: Account creation date.
+      - name: first_order_date
+        description: Date of the first order of any status. Null if the customer never ordered.
+      - name: last_order_date
+        description: Date of the latest order of any status.
+      - name: orders_placed
+        description: Orders of any status.
+      - name: revenue_orders
+        description: Completed and shipped orders.
+      - name: lifetime_revenue
+        description: Revenue from completed and shipped orders, EUR.
+        data_tests: [non_negative]
+      - name: lifetime_margin
+        description: Gross margin from completed and shipped orders, EUR.
+      - name: customer_segment
+        description: no_purchase (0 revenue orders), one_time (1), repeat (2 to 3), loyal (4+).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['no_purchase', 'one_time', 'repeat', 'loyal']
+
+  - name: dim_products
+    description: Product dimension, one row per product (SCD type 1).
+    columns:
+      - name: product_key
+        description: Surrogate key (md5 of product_id).
+        data_tests: [unique, not_null]
+      - name: product_id
+        description: Natural key from the store database.
+        data_tests: [unique, not_null]
+      - name: sku
+        description: Stock keeping unit code.
+      - name: product_name
+        description: Display name.
+      - name: category
+        description: Product category or 'Uncategorized'.
+      - name: unit_price
+        description: Current list price, EUR.
+      - name: unit_cost
+        description: Current unit cost, EUR.
+      - name: unit_margin
+        description: unit_price minus unit_cost.
+      - name: is_active
+        description: True if the product is still sold.
+
+  - name: dim_date
+    description: Calendar dimension, one row per day between the calendar_start and calendar_end vars.
+    columns:
+      - name: date_key
+        description: Integer key in YYYYMMDD form.
+        data_tests: [unique, not_null]
+      - name: date_day
+        description: The calendar date.
+        data_tests: [unique, not_null]
+      - name: year
+        description: Calendar year.
+      - name: quarter
+        description: Calendar quarter, 1 to 4.
+      - name: month
+        description: Month number, 1 to 12.
+      - name: month_name
+        description: Month name in English.
+      - name: month_start
+        description: First day of the month, used for monthly reporting.
+      - name: iso_week
+        description: ISO week number.
+      - name: iso_day_of_week
+        description: 1 = Monday, 7 = Sunday.
+      - name: day_name
+        description: Day name in English.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+
+  - name: fct_orders
+    description: >
+      Order fact table. Grain: one row per order (all statuses).
+      Filter on is_revenue_order for revenue reporting.
+    data_tests:
+      - row_count_matches:
+          arguments:
+            compare_model: source('shop', 'raw_orders')
+            compare_expression: count(distinct order_id)
+    columns:
+      - name: order_key
+        description: Surrogate key (md5 of order_id).
+        data_tests: [unique, not_null]
+      - name: order_id
+        description: Natural key of the order.
+        data_tests: [unique, not_null]
+      - name: customer_key
+        description: Foreign key to dim_customers.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_key
+      - name: order_date_key
+        description: Foreign key to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: ordered_at
+        description: Order timestamp.
+      - name: order_status
+        description: Current order status.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['completed', 'shipped', 'cancelled', 'returned', 'pending']
+      - name: is_revenue_order
+        description: True for completed and shipped orders.
+      - name: customer_order_number
+        description: Position of the order in the customer's history, starting at 1.
+      - name: is_first_order
+        description: True for the customer's first order of any status.
+      - name: primary_payment_method
+        description: Method that covered the largest share. Null for unpaid (pending) orders.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['card', 'paypal', 'bank_transfer', 'gift_card']
+      - name: used_gift_card
+        description: True if any part of the order was paid with a gift card.
+      - name: item_count
+        description: Number of order lines.
+      - name: units
+        description: Units across all lines.
+      - name: gross_item_amount
+        description: Line amounts before discount.
+      - name: discount_amount
+        description: Discounts given.
+      - name: net_item_amount
+        description: Line amounts after discount.
+      - name: shipping_amount
+        description: Shipping fee.
+      - name: order_total
+        description: net_item_amount + shipping_amount, EUR.
+        data_tests: [not_null, non_negative]
+      - name: cost_amount
+        description: Product cost of the order.
+      - name: margin_amount
+        description: net_item_amount minus cost_amount.
+      - name: payment_count
+        description: Number of payment rows.
+      - name: amount_paid
+        description: Successful payments, EUR.
+      - name: amount_refunded
+        description: Refunded payments, EUR.
+
+  - name: fct_order_items
+    description: "Order line fact table. Grain: one row per product in an order."
+    columns:
+      - name: order_item_key
+        description: Surrogate key (md5 of order_item_id).
+        data_tests: [unique, not_null]
+      - name: order_item_id
+        description: Natural key of the order line.
+      - name: order_key
+        description: Foreign key to fct_orders (degenerate link to the order header).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_key
+      - name: product_key
+        description: Foreign key to dim_products.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_key
+      - name: customer_key
+        description: Foreign key to dim_customers.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_key
+      - name: order_date_key
+        description: Foreign key to dim_date.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: order_status
+        description: Status of the parent order.
+      - name: is_revenue_order
+        description: True when the parent order is completed or shipped.
+      - name: quantity
+        description: Units sold.
+      - name: unit_price
+        description: Price per unit at order time.
+      - name: discount_pct
+        description: Discount fraction.
+      - name: gross_amount
+        description: Amount before discount.
+      - name: discount_amount
+        description: Discount given.
+      - name: net_amount
+        description: Amount after discount.
+      - name: cost_amount
+        description: Product cost of the line.
+      - name: margin_amount
+        description: net_amount minus cost_amount.
