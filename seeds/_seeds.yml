@@ -1,0 +1,13 @@
+version: 2
+
+seeds:
+  - name: country_codes
+    description: Static lookup of the countries the store ships to, with a sales region.
+    columns:
+      - name: country_code
+        description: ISO 3166 alpha-2 code.
+        data_tests: [unique, not_null]
+      - name: country_name
+        description: Country name in English.
+      - name: region
+        description: Sales region used in reporting.

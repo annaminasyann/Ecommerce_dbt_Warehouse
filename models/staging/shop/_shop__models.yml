@@ -1,0 +1,143 @@
+version: 2
+
+models:
+  - name: stg_shop__customers
+    description: >
+      Customers from the store, one row per customer. Emails are trimmed and
+      lowercased, country codes uppercased. No business logic here.
+    columns:
+      - name: customer_id
+        description: Natural key of the customer.
+        data_tests: [unique, not_null]
+      - name: first_name
+        description: First name as entered at signup.
+      - name: last_name
+        description: Last name as entered at signup.
+      - name: email
+        description: Email address, trimmed and lowercased.
+        data_tests: [unique, not_null]
+      - name: country_code
+        description: ISO 3166 alpha-2 country code of the customer.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('country_codes')
+                field: country_code
+      - name: acquisition_channel
+        description: Marketing channel that brought the customer in.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['organic', 'paid_search', 'social', 'email', 'referral']
+      - name: created_at
+        description: Timestamp of account creation.
+        data_tests: [not_null]
+      - name: signup_date
+        description: Date part of created_at.
+
+  - name: stg_shop__products
+    description: Product catalog, one row per product. Missing categories become 'Uncategorized'.
+    columns:
+      - name: product_id
+        description: Natural key of the product.
+        data_tests: [unique, not_null]
+      - name: sku
+        description: Stock keeping unit code.
+        data_tests: [unique, not_null]
+      - name: product_name
+        description: Display name of the product.
+      - name: category
+        description: Product category, 'Uncategorized' when the source value is empty.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Home', 'Kitchen', 'Electronics', 'Books', 'Beauty', 'Sports', 'Uncategorized']
+      - name: unit_price
+        description: Current list price in EUR.
+        data_tests: [not_null, non_negative]
+      - name: unit_cost
+        description: Current unit cost in EUR.
+        data_tests: [not_null, non_negative]
+      - name: is_active
+        description: True if the product is still sold.
+
+  - name: stg_shop__orders
+    description: >
+      Order headers, one row per order. Duplicate exports are removed by keeping
+      the row with the latest _loaded_at. Status is lowercased.
+    data_tests:
+      - row_count_matches:
+          arguments:
+            compare_model: source('shop', 'raw_orders')
+            compare_expression: count(distinct order_id)
+    columns:
+      - name: order_id
+        description: Natural key of the order.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Customer who placed the order.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_shop__customers')
+                field: customer_id
+      - name: ordered_at
+        description: Timestamp when the order was placed.
+        data_tests: [not_null]
+      - name: order_date
+        description: Date part of ordered_at.
+      - name: order_status
+        description: Current status of the order.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['completed', 'shipped', 'cancelled', 'returned', 'pending']
+      - name: shipping_amount
+        description: Shipping fee charged on the order in EUR.
+        data_tests: [non_negative]
+      - name: loaded_at
+        description: When the row was loaded from the store export.
+
+  - name: stg_shop__order_items
+    description: Order lines with gross, discount and net amounts calculated.
+    columns:
+      - name: order_item_id
+        description: Natural key of the order line.
+        data_tests: [unique, not_null]
+      - name: order_id
+        description: Order this line belongs to.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_shop__orders')
+                field: order_id
+      - name: product_id
+        description: Product sold on this line.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_shop__products')
+                field: product_id
+      - name: quantity
+        description: Units sold.
+        data_tests: [not_null, non_negative]
+      - name: unit_price
+        description: Price per unit at the time of the order.
+      - name: discount_pct
+        description: Discount as a fraction (0.1 means 10%).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 0.1, 0.2]
+                quote: false
+      - name: gross_amount
+        description: quantity * unit_price, rounded to cents.
+      - name: net_amount
+        description: Gross amount after discount, rounded to cents.
+        data_tests: [non_negative]
+      - name: discount_amount
+        description: gross_amount minus net_amount.

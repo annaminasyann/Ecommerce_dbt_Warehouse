@@ -1,0 +1,41 @@
+version: 2
+
+sources:
+  - name: shop
+    description: >
+      Raw exports from the online store's operational database. In this project
+      they are CSV files in data/raw, created by scripts/generate_data.py.
+      dbt-duckdb reads them in place through external_location.
+    meta:
+      external_location: "read_csv('data/raw/{name}.csv', header = true, auto_detect = true)"
+    tables:
+      - name: raw_customers
+        description: One row per registered customer, as exported by the store.
+        columns:
+          - name: customer_id
+            description: Natural key of the customer in the store database.
+            data_tests: [unique, not_null]
+      - name: raw_products
+        description: Product catalog with current price and cost.
+        columns:
+          - name: product_id
+            description: Natural key of the product.
+            data_tests: [unique, not_null]
+      - name: raw_orders
+        description: >
+          Order headers. The export job sometimes sends the same order twice,
+          so order_id is not unique here. Staging keeps the latest load.
+        loaded_at_field: _loaded_at
+        freshness:
+          warn_after: {count: 2, period: day}
+          error_after: {count: 400, period: day}
+        columns:
+          - name: order_id
+            description: Natural key of the order (duplicated in about 2% of rows).
+            data_tests: [not_null]
+      - name: raw_order_items
+        description: Order lines, one row per product in an order.
+        columns:
+          - name: order_item_id
+            description: Natural key of the order line.
+            data_tests: [unique, not_null]

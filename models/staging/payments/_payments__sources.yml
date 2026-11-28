@@ -1,0 +1,16 @@
+version: 2
+
+sources:
+  - name: payments
+    description: >
+      Raw export from the payment provider. It is a separate system from the
+      store, which is why order totals and payments are reconciled in tests.
+    meta:
+      external_location: "read_csv('data/raw/{name}.csv', header = true, auto_detect = true)"
+    tables:
+      - name: raw_payments
+        description: One row per payment transaction. Amounts are in cents.
+        columns:
+          - name: payment_id
+            description: Natural key of the payment.
+            data_tests: [unique, not_null]
